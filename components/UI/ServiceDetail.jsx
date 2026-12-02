@@ -130,7 +130,7 @@ export default function ServiceDetail({ service, typeName, onClose, onUpdated })
             try {
                 const updatePayload = {
                     status: newStatus,
-                    ...(newStatus === 'Hoàn thành' && completionFields()),
+                    ...(newStatus === 'Hoàn thành' && completionFields(local)),
                 };
 
                 await updateDoc(doc(db, 'service', local.docId), updatePayload);

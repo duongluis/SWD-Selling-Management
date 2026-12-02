@@ -153,7 +153,7 @@ export default function ServiceDetailScreen() {
             async () => {
                 setUpdating(true);
                 try {
-                    const doneFields = newStatus === 'Hoàn thành' ? completionFields() : {};
+                    const doneFields = newStatus === 'Hoàn thành' ? completionFields(service) : {};
                     await updateDoc(doc(db, 'service', service.id), {
                         status: newStatus,
                         ...doneFields,

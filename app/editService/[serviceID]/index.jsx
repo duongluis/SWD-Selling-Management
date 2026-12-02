@@ -23,6 +23,7 @@ import { db } from '../../../config/firebaseConfig';
 import { useLayout } from '@/components/Main/TabScreenLayout';
 import HelpButton from '@/components/Help/HelpButton';
 import DateField from '@/components/UI/DateField';
+import { completedDateFor } from '@/components/Utils/serviceDate';
 
 const SERVICE_TYPES = [
     { key: 'MAINTENANCE', label: 'Bảo dưỡng', icon: 'construct-outline', color: '#F59E0B', bg: '#FFFBEB' },
@@ -158,6 +159,10 @@ export default function EditService() {
                 updatedBy: userDetail?.email || '',
                 updatedAt: new Date().toISOString(),
             };
+            // Dịch vụ đã hoàn thành: ngày hoàn thành luôn bằng ngày thực hiện
+            if (existingService.status === 'Hoàn thành' && completedDateFor(serviceDate)) {
+                updated.completedDate = completedDateFor(serviceDate);
+            }
             await updateDoc(doc(db, 'service', serviceId), updated);
 
             // ── Thông báo sau khi cập nhật ──

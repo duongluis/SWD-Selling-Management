@@ -313,7 +313,7 @@ export default function ServiceScreen() {
       try {
         await updateDoc(doc(db, 'service', item.docId), {
           status: newStatus,
-          ...(newStatus === 'Hoàn thành' && completionFields()),
+          ...(newStatus === 'Hoàn thành' && completionFields(item)),
         });
         syncOrderStatusFromService({ type: item.type, orderId: item.orderId, phone: item.phone }, newStatus);
         const creatorEmail = item.createdBy;
