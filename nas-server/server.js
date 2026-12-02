@@ -1,5 +1,6 @@
 // NAS Backup Server — Express + Multer
-// Chỉ nhận file .xlsx và .zip từ app SWD với API key hợp lệ
+// - /upload: chỉ nhận file .xlsx và .zip từ app SWD với API key hợp lệ
+// - /admin/*: API quản trị qua Firebase Admin SDK (cần service account, xem firebase.js)
 
 const express = require('express');
 const multer  = require('multer');
@@ -7,6 +8,8 @@ const cors    = require('cors');
 const path    = require('path');
 const fs      = require('fs');
 const crypto  = require('crypto');
+const bcrypt  = require('bcryptjs');
+const { initFirebase, SA_PATH } = require('./firebase');
 
 const app = express();
 const UPLOAD_DIR = process.env.UPLOAD_DIR || '/data/uploads';
@@ -22,12 +25,26 @@ if (!fs.existsSync(UPLOAD_DIR)) {
     fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 }
 
-// ── CORS — chỉ cho phép từ localhost và LAN ──────────────────
+let firebase = null;
+try {
+    firebase = initFirebase();
+} catch (e) {
+    console.error('[FIREBASE] Không khởi tạo được Admin SDK:', e.message);
+}
+console.log(firebase
+    ? `[FIREBASE] Admin SDK sẵn sàng (project ${firebase.projectId})`
+    : `[FIREBASE] Không có service account tại ${SA_PATH} — tắt API quản trị`);
+
+// ── CORS — localhost, LAN và các domain khai báo trong CORS_ORIGINS ──
+// CORS_ORIGINS: danh sách cách nhau bởi dấu phẩy, VD "https://swa.vn,https://www.swa.vn"
+const EXTRA_ORIGINS = (process.env.CORS_ORIGINS || '')
+    .split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean);
+const LAN_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)/;
 app.use(cors({
     origin: (origin, cb) => {
         if (!origin) return cb(null, true);            // mobile / curl
-        const allowed = /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)/;
-        cb(allowed.test(origin) ? null : new Error('CORS blocked'), allowed.test(origin));
+        const ok = LAN_ORIGIN.test(origin) || EXTRA_ORIGINS.includes(origin);
+        cb(ok ? null : new Error('CORS blocked'), ok);
     },
     methods: ['GET', 'POST'],
 }));
@@ -97,7 +114,77 @@ app.post('/upload', rateLimit, authKey, upload.single('file'), (req, res) => {
 });
 
 // ── Health check (không cần key) ─────────────────────────────
-app.get('/health', (_, res) => res.json({ ok: true, uptime: process.uptime() }));
+app.get('/health', (_, res) => res.json({ ok: true, uptime: process.uptime(), admin: !!firebase }));
+
+// ── API quản trị: xác thực bằng Firebase ID token của tài khoản admin ──
+async function requireAdmin(req, res, next) {
+    if (!firebase) {
+        return res.status(503).json({ error: 'Server NAS chưa cấu hình Firebase service account — chưa dùng được chức năng quản trị.' });
+    }
+    const m = /^Bearer (.+)$/.exec(req.headers.authorization || '');
+    if (!m) return res.status(401).json({ error: 'Thiếu token đăng nhập.' });
+    try {
+        const decoded = await firebase.auth.verifyIdToken(m[1], true);
+        const email = (decoded.email || '').toLowerCase();
+        const snap = await firebase.db.collection('users').doc(email).get();
+        const u = snap.exists ? snap.data() : null;
+        const role = String(u?.role || u?.member || '').toLowerCase();
+        if (role !== 'admin' || u?.locked) {
+            return res.status(403).json({ error: 'Chỉ tài khoản admin được dùng chức năng này.' });
+        }
+        req.adminEmail = email;
+        next();
+    } catch (e) {
+        console.warn('[ADMIN] Token không hợp lệ:', e.code || e.message);
+        res.status(401).json({ error: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn — đăng nhập lại rồi thử lại.' });
+    }
+}
+
+app.post('/admin/reset-password', rateLimit, express.json({ limit: '10kb' }), requireAdmin, async (req, res, next) => {
+    try {
+        const email = String(req.body?.email || '').trim().toLowerCase();
+        const newPassword = String(req.body?.newPassword || '');
+        if (!email || email.length > 254 || !email.includes('@')) {
+            return res.status(400).json({ error: 'Email tài khoản không hợp lệ.' });
+        }
+        if (newPassword.length < 6 || newPassword.length > 128) {
+            return res.status(400).json({ error: 'Mật khẩu mới phải từ 6 đến 128 ký tự.' });
+        }
+
+        const userRef = firebase.db.collection('users').doc(email);
+        const userSnap = await userRef.get();
+
+        let authUser = null;
+        try {
+            authUser = await firebase.auth.getUserByEmail(email);
+        } catch (e) {
+            if (e.code !== 'auth/user-not-found') throw e;
+        }
+        if (!authUser && !userSnap.exists) {
+            return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
+        }
+
+        if (authUser) {
+            await firebase.auth.updateUser(authUser.uid, { password: newPassword });
+            // Đăng xuất mọi phiên đang mở của người dùng
+            await firebase.auth.revokeRefreshTokens(authUser.uid);
+        }
+        if (userSnap.exists) {
+            // App còn đăng nhập dự phòng bằng passwordHash — phải cập nhật luôn,
+            // nếu không mật khẩu cũ vẫn dùng được
+            await userRef.update({
+                passwordHash: await bcrypt.hash(newPassword, 10),
+                passwordResetAt: new Date().toISOString(),
+                passwordResetBy: req.adminEmail,
+            });
+        }
+
+        console.log(`[RESET-PASSWORD] ${email} — bởi ${req.adminEmail} — ${req.ip}`);
+        res.json({ ok: true });
+    } catch (e) {
+        next(e);
+    }
+});
 
 // ── Bắt mọi route còn lại ────────────────────────────────────
 app.use((_, res) => res.status(404).json({ error: 'Not found' }));

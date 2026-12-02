@@ -10,6 +10,7 @@ import FilterChips from '@/components/UI/FilterChips';
 import StatBar from '@/components/UI/StatBar';
 import UserDetail from '@/components/UI/UserDetail';
 import { fmtDate, getInitials } from '@/components/Utils/formatters';
+import { accountSubtitle } from '@/components/Utils/phoneAuth';
 import { isAdminOrGD } from '@/components/Utils/roleHelper';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -74,7 +75,7 @@ function UserRow({ item, index, isActive, onPress, tableStyles, isDesktop }) {
             {/* Tên + email */}
             <View style={[R.col, { flex: 2 }]}>
                 <Text style={R.name} numberOfLines={1}>{item.name || item.companyName || '—'}</Text>
-                <Text style={R.sub} numberOfLines={1}>{item.email}</Text>
+                <Text style={R.sub} numberOfLines={1}>{accountSubtitle(item)}</Text>
             </View>
 
             {/* Biệt danh ← thêm */}
@@ -185,7 +186,7 @@ export default function UsersScreen() {
                 subtitle={`${stats.unverified || 0} chờ duyệt · ${stats.total || 0} tổng`}
                 searchValue={query}
                 onSearchChange={setQuery}
-                searchPlaceholder="Tìm tên, email..."
+                searchPlaceholder="Tìm tên, SĐT, email..."
                 actionLabel="Tạo tài khoản hộ"
                 actionIcon="person-add"
                 canAccess={canCreateAccount}

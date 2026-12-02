@@ -3,6 +3,8 @@
 import { showAlert } from '@/components/Main/showAlert';
 import { createSupportRoom, getSupportRoomId } from '@/components/Utils/chatService';
 import { fmtCurrency, fmtDate, fmtPhone } from '@/components/Utils/formatters';
+import { accountSubtitle, displayEmail, emailForPhone, normalizePhone } from '@/components/Utils/phoneAuth';
+import ResetPasswordModal from '@/components/UI/ResetPasswordModal';
 import { db } from '@/config/firebaseConfig';
 import { UserDetailContext } from '@/context/UserDetailContext';
 import { Ionicons } from '@expo/vector-icons';
@@ -109,10 +111,17 @@ function CollaborationTab({ user, onSaved }) {
     const [checking, setChecking] = useState(false);
 
     const handleSave = async () => {
-        const email = collabEmail.trim().toLowerCase();
+        let email = collabEmail.trim().toLowerCase();
         if (!email) {
-            showAlert('Thông báo', 'Vui lòng nhập email cộng tác');
+            showAlert('Thông báo', 'Vui lòng nhập email hoặc SĐT cộng tác');
             return;
+        }
+        // Người không có Gmail → nhập SĐT, tra ra email tài khoản
+        const phone = email.includes('@') ? null : normalizePhone(email);
+        if (phone) {
+            const found = await emailForPhone(phone).catch(() => null);
+            if (!found) { showAlert('Không tìm thấy', `Số điện thoại ${phone} chưa có tài khoản.`); return; }
+            email = found;
         }
 
         // Không cho tự gán cho chính mình
@@ -164,7 +173,7 @@ function CollaborationTab({ user, onSaved }) {
         <View style={{ padding: 16 }}>
             <Text style={NT.label}>Cộng tác viên nhận thưởng</Text>
             <Text style={NT.hint}>
-                Nhập email để gán thưởng khi người dùng này có đơn hàng.{'\n'}
+                Nhập email (hoặc SĐT) để gán thưởng khi người dùng này có đơn hàng.{'\n'}
                 Người được gán sẽ nhận 1% giá sản phẩm tương ứng vai trò của họ.
             </Text>
 
@@ -173,7 +182,7 @@ function CollaborationTab({ user, onSaved }) {
                     style={NT.input}
                     value={collabEmail}
                     onChangeText={setCollabEmail}
-                    placeholder="Nhập email cộng tác..."
+                    placeholder="Nhập email hoặc SĐT cộng tác..."
                     placeholderTextColor="#94A3B8"
                     keyboardType="email-address"
                     autoCapitalize="none"
@@ -232,6 +241,7 @@ export default function UserDetail({ user, onClose, onUpdated }) {
     const [tab, setTab] = useState('info');
     const [hasRoom, setHasRoom] = useState(null); // null = đang kiểm tra, true/false = kết quả
     const [creatingRoom, setCreatingRoom] = useState(false);
+    const [showResetPw, setShowResetPw] = useState(false);
 
     useEffect(() => { if (user) setLocal(user); }, [user]);
     useEffect(() => {
@@ -323,7 +333,7 @@ export default function UserDetail({ user, onClose, onUpdated }) {
                     </TouchableOpacity>
                     <View style={{ flex: 1, minWidth: 0 }}>
                         <Text style={S.title}>{local.name || local.companyName || '—'}</Text>
-                        <Text style={S.subtitle} numberOfLines={1}>{local.email}</Text>
+                        <Text style={S.subtitle} numberOfLines={1}>{accountSubtitle(local)}</Text>
                     </View>
                     {locked ? (
                         <View style={[S.verBadge, { backgroundColor: '#FEF2F2' }]}>
@@ -375,6 +385,12 @@ export default function UserDetail({ user, onClose, onUpdated }) {
                                 onPress={() => router.push({ pathname: '/editUser/[userEmail]', params: { userEmail: local.email, userParam: JSON.stringify(local) } })}>
                                 <Ionicons name="create-outline" size={13} color="#2563EB" />
                                 <Text style={S.aBtnText}>Chỉnh sửa</Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity style={[S.aBtn, { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' }]}
+                                onPress={() => setShowResetPw(true)}>
+                                <Ionicons name="key-outline" size={13} color="#D97706" />
+                                <Text style={[S.aBtnText, { color: '#D97706' }]}>Đặt lại mật khẩu</Text>
                             </TouchableOpacity>
 
                             {/* Chỉ hiện khi đã xác định được là CHƯA có phòng chat */}
@@ -429,7 +445,7 @@ export default function UserDetail({ user, onClose, onUpdated }) {
             ) : (
                 <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={true} >
                     <Section title="Thông tin tài khoản">
-                        <InfoRow icon="mail-outline" label="Email" value={local.email} />
+                        <InfoRow icon="mail-outline" label="Email" value={displayEmail(local.email)} />
                         <InfoRow icon="call-outline" label="Điện thoại" value={fmtPhone(local.phone)} />
                         <InfoRow icon="location-outline" label="Địa chỉ" value={local.address} />
                         <InfoRow icon="briefcase-outline" label="Vai trò" value={roleLabel} />
@@ -489,6 +505,14 @@ export default function UserDetail({ user, onClose, onUpdated }) {
                 </ScrollView>
             )
             }
+
+            {isAdminUser && (
+                <ResetPasswordModal
+                    visible={showResetPw}
+                    user={local}
+                    onClose={() => setShowResetPw(false)}
+                />
+            )}
         </View >
     );
 }

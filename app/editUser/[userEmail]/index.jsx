@@ -15,6 +15,7 @@ import { db } from '../../../config/firebaseConfig';
 
 import { useLayout } from '@/components/Main/TabScreenLayout';
 import HelpButton from '@/components/Help/HelpButton';
+import { displayEmail, phoneInputError, syncPhoneIndex } from '@/components/Utils/phoneAuth';
 import { DEFAULT_VAT_RATE, getVatRate } from '@/components/Utils/roleHelper';
 
 const ROLE_CONFIG = {
@@ -114,6 +115,8 @@ export default function EditUserScreen() {
     const handleSave = async () => {
         if (!name.trim()) { showAlert('Thông báo', 'Vui lòng nhập họ tên'); return; }
         if (!phone.trim()) { showAlert('Thông báo', 'Vui lòng nhập số điện thoại'); return; }
+        const phoneErr = phoneInputError(user.email, user.phone, phone);
+        if (phoneErr) { showAlert('Thông báo', phoneErr); return; }
         const vatValue = vatEnabled ? Number(vatRate.replace(',', '.')) : 0;
         if (vatEnabled && (!vatRate.trim() || isNaN(vatValue) || vatValue <= 0 || vatValue > 100)) {
             showAlert('Thông báo', 'Phí VAT phải là số lớn hơn 0 và không quá 100 (%)');
@@ -141,6 +144,8 @@ export default function EditUserScreen() {
                 payload.bank = { ...user.bank, accountName: accountName.trim() };
             }
 
+            // SĐT là tên đăng nhập — cập nhật bảng tra trước (báo lỗi nếu số đã thuộc tài khoản khác)
+            await syncPhoneIndex(user.email, user.phone, phone);
             await updateDoc(doc(db, 'users', user.email), payload);
             showSuccess('Đã lưu', 'Thông tin tài khoản đã được cập nhật.', () => router.replace('(tabs)/user'));
         } catch (e) {
@@ -160,7 +165,7 @@ export default function EditUserScreen() {
                 </TouchableOpacity>
                 <View style={{ flex: 1 }}>
                     <Text style={S.headerTitle}>Chỉnh sửa tài khoản</Text>
-                    <Text style={S.headerSub}>{user.email}</Text>
+                    <Text style={S.headerSub}>{displayEmail(user.email) || user.phone}</Text>
                 </View>
                 {/* Role badge */}
                 <View style={[S.roleBadge, { backgroundColor: roleCfg.bg }]}>
@@ -186,7 +191,7 @@ export default function EditUserScreen() {
                                 <Field label="Số điện thoại" value={phone} onChange={setPhone} required keyboard="phone-pad" />
                                 <Field label="Địa chỉ" value={address} onChange={setAddress} multiline />
                                 {/* Email chỉ hiện, không sửa */}
-                                <Field label="Email tài khoản" value={user.email} readOnly />
+                                <Field label="Email tài khoản" value={displayEmail(user.email) || '(Đăng nhập bằng SĐT)'} readOnly />
                             </Section>
 
                             {isCompany && (

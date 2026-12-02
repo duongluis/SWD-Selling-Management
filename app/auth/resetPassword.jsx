@@ -14,17 +14,31 @@ import {
 import auth from "../../config/firebaseConfig";
 import { showAlert } from "@/components/Main/showAlert";
 import { showSuccess } from "@/components/Main/showSuccess";
+import { emailForPhone, isSyntheticEmail, normalizePhone } from "@/components/Utils/phoneAuth";
 
 export default function ResetPassword() {
   const [gmail, setGmail] = useState("");
 
   const sendResetLink = async () => {
-    if (!gmail.trim()) {
-      showAlert('Thông báo', 'Vui lòng nhập địa chỉ email');
+    const raw = gmail.trim();
+    if (!raw) {
+      showAlert('Thông báo', 'Vui lòng nhập số điện thoại hoặc Gmail');
       return;
     }
+    let email = raw.toLowerCase();
+    const phone = raw.includes('@') ? null : normalizePhone(raw);
     try {
-      await sendPasswordResetEmail(auth, gmail.trim().toLowerCase());
+      if (phone) {
+        const found = await emailForPhone(phone);
+        if (!found) { showAlert('Không tìm thấy', `Số điện thoại ${phone} chưa được đăng ký.`); return; }
+        email = found;
+      }
+      // Tài khoản không có Gmail → không gửi thư được, admin đặt lại hộ
+      if (isSyntheticEmail(email)) {
+        showAlert('Liên hệ quản trị viên', 'Tài khoản này đăng nhập bằng số điện thoại, không có Gmail để nhận thư. Vui lòng liên hệ quản trị viên để được đặt lại mật khẩu.');
+        return;
+      }
+      await sendPasswordResetEmail(auth, email);
       showSuccess(
         'Đã gửi',
         'Vui lòng kiểm tra hộp thư email để lấy link đặt lại mật khẩu.',
@@ -57,16 +71,15 @@ export default function ResetPassword() {
 
       <Text style={styles.title}>Quên mật khẩu</Text>
       <Text style={styles.subtitle}>
-        Nhập địa chỉ email để chúng tôi gửi link đặt lại mật khẩu
+        Nhập số điện thoại hoặc Gmail. Tài khoản có Gmail sẽ nhận link đặt lại qua thư; tài khoản chỉ có SĐT vui lòng liên hệ quản trị viên.
       </Text>
 
       <View style={styles.formGroup}>
-        <Text style={styles.label}>Địa chỉ Email</Text>
+        <Text style={styles.label}>Số điện thoại / Gmail</Text>
         <TextInput
-          placeholder="name@company.com"
+          placeholder="0901234567 hoặc ten@gmail.com"
           placeholderTextColor={Colors.LightGray}
           style={styles.input}
-          keyboardType="email-address"
           autoCapitalize="none"
           value={gmail}
           onChangeText={setGmail}

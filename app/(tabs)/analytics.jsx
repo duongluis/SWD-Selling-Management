@@ -2,6 +2,7 @@
 import TabScreenLayout, { useLayout } from '@/components/Main/TabScreenLayout';
 import { THEME } from '@/components/Styles/theme';
 import { productItems, productTotal } from '@/components/Utils/orderItems';
+import { accountSubtitle } from '@/components/Utils/phoneAuth';
 import { getRole, isAdminOrGD } from '@/components/Utils/roleHelper';
 import { UserDetailContext } from '@/context/UserDetailContext';
 import { Ionicons } from '@expo/vector-icons';
@@ -520,7 +521,7 @@ export default function AnalyticsScreen() {
                                         </View>
                                         <View style={{ flex: 1 }}>
                                             <Text style={A.listName} numberOfLines={1}>{u.name || u.email}</Text>
-                                            <Text style={A.listSub} numberOfLines={1}>{u.email}</Text>
+                                            <Text style={A.listSub} numberOfLines={1}>{accountSubtitle(u)}</Text>
                                         </View>
                                         <Text style={[A.listValue, { color: '#10B981' }]}>{fmt(u.periodRevenue)}</Text>
                                     </View>

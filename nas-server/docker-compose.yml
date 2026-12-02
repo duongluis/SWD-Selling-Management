@@ -4,12 +4,19 @@ services:
   swd-backup:
     build: .
     container_name: swd-backup-server
-    restart: unless-stopped
+    # always (không dùng unless-stopped): NAS có lịch tắt/bật tự động, nếu container từng bị
+    # đánh dấu "stopped" thì unless-stopped sẽ không tự chạy lại sau khi NAS bật
+    restart: always
     ports:
       - "3099:3099"
     volumes:
       - /volume1/Marketing/CRM:/data/uploads
+      # Service account Firebase (firebase-sa.json) cho chức năng đặt lại mật khẩu — không commit
+      - ./secrets:/run/secrets:ro
     environment:
       API_KEY: ${NAS_API_KEY}
       UPLOAD_DIR: /data/uploads
       PORT: 3099
+      FIREBASE_SA_PATH: /run/secrets/firebase-sa.json
+      # Domain web app được phép gọi server (ngoài localhost/LAN), cách nhau bởi dấu phẩy
+      CORS_ORIGINS: https://swa.vn,https://www.swa.vn

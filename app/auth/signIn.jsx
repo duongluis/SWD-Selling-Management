@@ -3,6 +3,7 @@ import { getFirebaseErrorMessage } from "@/components/Main/getFirebaseErrorMessa
 import { showAlert } from "@/components/Main/showAlert";
 import auth, { db } from "@/config/firebaseConfig";
 import Colors from "@/constant/Colors";
+import { emailForPhone, normalizePhone } from "@/components/Utils/phoneAuth";
 import { UserDetailContext } from "@/context/UserDetailContext";
 import { Ionicons } from "@expo/vector-icons";
 import { signInWithEmailAndPassword, signOut } from "@firebase/auth";
@@ -35,15 +36,35 @@ export default function SignIn() {
   };
 
   const signInByClick = async () => {
-    const normalizedGmail = gmail.trim().toLowerCase(); // ← thêm dòng này
-    console.log("Đang đăng nhập với:", gmail);
-    try {
-      const res = await signInWithEmailAndPassword(auth, normalizedGmail, password);
-      console.log("Auth thành công:", res.user.uid);
+    const raw = gmail.trim();
+    if (!raw || !password) {
+      showAlert('Thông báo', 'Vui lòng nhập số điện thoại/Gmail và mật khẩu');
+      return;
+    }
 
+    // Nhập SĐT → tra email của tài khoản; còn lại (Gmail / tên đăng nhập cũ) giữ như trước
+    let normalizedGmail = raw.toLowerCase();
+    let fallbackId = gmail; // tài khoản cũ lưu theo tên đăng nhập — tra đúng chuỗi người dùng gõ
+    const phone = raw.includes('@') ? null : normalizePhone(raw);
+    if (phone) {
+      try {
+        const email = await emailForPhone(phone);
+        if (!email) {
+          showAlert('Không tìm thấy tài khoản', `Số điện thoại ${phone} chưa được đăng ký. Vui lòng liên hệ quản trị viên.`);
+          return;
+        }
+        normalizedGmail = email;
+        fallbackId = email;
+      } catch (e) {
+        console.log(e);
+        showAlert('Lỗi', 'Không tra cứu được số điện thoại. Vui lòng thử lại hoặc đăng nhập bằng Gmail.');
+        return;
+      }
+    }
+
+    try {
+      await signInWithEmailAndPassword(auth, normalizedGmail, password);
       const result = await getDoc(doc(db, "users", normalizedGmail));
-      console.log("Firestore exists:", result.exists());
-      console.log("userData:", result.data());
       const userData = result.data();
       if (userData?.locked) {
         await signOut(auth);
@@ -53,7 +74,7 @@ export default function SignIn() {
     } catch (firebaseError) {
       // Fallback: kiểm tra tài khoản/mật khẩu trực tiếp từ Firestore
       try {
-        const result = await getDoc(doc(db, "users", gmail));
+        const result = await getDoc(doc(db, "users", fallbackId));
         if (!result.exists()) throw firebaseError;
         const userData = result.data();
         if (!userData.passwordHash) throw firebaseError;
@@ -77,7 +98,7 @@ export default function SignIn() {
 
       {/* Email */}
       <View style={styles.formGroup}>
-        <Text style={styles.label}>Gmail / Tên đăng nhập</Text>
+        <Text style={styles.label}>Số điện thoại / Gmail</Text>
         <View style={styles.box}>
           <Ionicons
             name="person-outline"
@@ -87,10 +108,13 @@ export default function SignIn() {
           />
           <TextInput
             style={styles.input}
-            placeholder="Nhập gmail hoặc tên đăng nhập"
+            placeholder="VD: 0901234567 hoặc ten@gmail.com"
             placeholderTextColor={Colors.LightGray}
+            autoCapitalize="none"
+            autoCorrect={false}
             value={gmail}
             onChangeText={setGmail}
+            onSubmitEditing={signInByClick}
           />
         </View>
       </View>

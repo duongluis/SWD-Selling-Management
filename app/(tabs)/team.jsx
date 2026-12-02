@@ -3,6 +3,7 @@ import { useScreenData } from '@/components/Hooks/useScreenData';
 import BgWatermark from '@/components/Main/BgWatermark';
 import { useLayout } from '@/components/Main/TabScreenLayout';
 import UserDetail from '@/components/UI/UserDetail';
+import { accountSubtitle } from '@/components/Utils/phoneAuth';
 import { getRole } from '@/components/Utils/roleHelper';
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
@@ -46,7 +47,7 @@ function MemberCard({ member, onPress }) {
             </View>
             <View style={styles.cardContent}>
                 <Text style={styles.name} numberOfLines={1}>{member.name || member.companyName || '—'}</Text>
-                <Text style={styles.email} numberOfLines={1}>{member.email}</Text>
+                <Text style={styles.email} numberOfLines={1}>{accountSubtitle(member)}</Text>
                 <View style={styles.metaRow}>
                     <Ionicons name="call-outline" size={12} color="#94A3B8" />
                     <Text style={styles.metaText}>{fmtPhone(member.phone)}</Text>

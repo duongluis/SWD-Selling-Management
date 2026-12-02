@@ -1,5 +1,5 @@
 // components/UI/CreateAccountModal.jsx
-// Admin tạo tài khoản hộ người dùng (tên + email + mật khẩu + vai trò), kèm các
+// Admin tạo tài khoản hộ người dùng (tên + SĐT + mật khẩu + vai trò, Gmail tuỳ chọn), kèm các
 // thông tin mà người dùng lẽ ra tự khai ở bước đăng ký (app/auth/userInfo.jsx).
 // Tài khoản được tạo verified sẵn — người dùng chỉ cần đăng nhập, không qua bước duyệt.
 
@@ -7,6 +7,9 @@ import { showAlert } from '@/components/Main/showAlert';
 import { showSuccess } from '@/components/Main/showSuccess';
 import { useLayout } from '@/components/Main/TabScreenLayout';
 import { createSupportRoom } from '@/components/Utils/chatService';
+import {
+    emailForPhone, isSyntheticEmail, normalizePhone, PHONE_EMAIL_DOMAIN, phoneToEmail, syncPhoneIndex,
+} from '@/components/Utils/phoneAuth';
 import BANKS from '@/config/banks.json';
 import { db, firebaseConfig } from '@/config/firebaseConfig';
 import { Ionicons } from '@expo/vector-icons';
@@ -130,11 +133,15 @@ export default function CreateAccountModal({ visible, onClose, onCreated }) {
 
     const handleCreate = async () => {
         const trimmedName = name.trim();
-        const normalizedEmail = email.trim().toLowerCase();
+        const typedEmail = email.trim().toLowerCase();
+        const phone = normalizePhone(info.phone);
         const referralInput = hasCommission ? info.referralCode.trim().toUpperCase() : '';
 
         if (!trimmedName) { showAlert('Thông báo', 'Vui lòng nhập họ tên'); return; }
-        if (!normalizedEmail || !EMAIL_RE.test(normalizedEmail)) { showAlert('Thông báo', 'Email không hợp lệ'); return; }
+        if (!info.phone.trim()) { showAlert('Thông báo', 'Vui lòng nhập số điện thoại — dùng để đăng nhập'); return; }
+        if (!phone) { showAlert('Thông báo', 'Số điện thoại không hợp lệ (10 chữ số, bắt đầu bằng 0)'); return; }
+        if (typedEmail && !EMAIL_RE.test(typedEmail)) { showAlert('Thông báo', 'Email không hợp lệ'); return; }
+        if (isSyntheticEmail(typedEmail)) { showAlert('Thông báo', `Không dùng email đuôi @${PHONE_EMAIL_DOMAIN} — để trống ô email`); return; }
         if (!password || password.length < 6) { showAlert('Thông báo', 'Mật khẩu phải có ít nhất 6 ký tự'); return; }
 
         if (!isCompany) {
@@ -165,6 +172,18 @@ export default function CreateAccountModal({ visible, onClose, onCreated }) {
         const secondaryAuth = getAuth(secondaryApp);
 
         try {
+            if (await emailForPhone(phone)) {
+                showAlert('Thông báo', `Số điện thoại ${phone} đã có tài khoản trong hệ thống.`);
+                return;
+            }
+
+            // Không nhập email → cấp email nội bộ theo SĐT. Nếu email đó đã bị chiếm (tài khoản cũ
+            // từng dùng SĐT này rồi đổi số) thì thêm hậu tố cho khỏi trùng.
+            let normalizedEmail = typedEmail || phoneToEmail(phone);
+            if (!typedEmail && (await getDoc(doc(db, 'users', normalizedEmail))).exists()) {
+                normalizedEmail = phoneToEmail(`${phone}.${Date.now().toString(36)}`);
+            }
+
             const existing = await getDoc(doc(db, 'users', normalizedEmail));
             if (existing.exists()) {
                 showAlert('Thông báo', 'Email này đã có tài khoản trong hệ thống.');
@@ -193,7 +212,7 @@ export default function CreateAccountModal({ visible, onClose, onCreated }) {
                 uid,
                 email: normalizedEmail,
                 name: trimmedName,
-                phone: info.phone.trim(),
+                phone,
                 address: info.address.trim(),
                 role: roleCfg.value,
                 member: roleCfg.value,
@@ -233,13 +252,21 @@ export default function CreateAccountModal({ visible, onClose, onCreated }) {
             }
 
             await setDoc(doc(db, 'users', normalizedEmail), payload);
+            try {
+                await syncPhoneIndex(normalizedEmail, null, phone);
+            } catch (err) {
+                // Tài khoản đã tạo xong — chỉ thiếu bảng tra SĐT, sửa lại SĐT ở màn chỉnh sửa là được
+                console.warn('Lỗi ghi phoneIndex:', err);
+                showAlert('Lưu ý', `Đã tạo tài khoản nhưng chưa ghi được SĐT đăng nhập (${err.message}). Vào "Chỉnh sửa" người dùng và lưu lại để thử lại.`);
+            }
 
             createSupportRoom({
                 userEmail: normalizedEmail,
-                userName: payload.name || normalizedEmail,
+                userName: payload.name || phone,
             }).catch(err => console.warn('Lỗi tạo phòng support:', err));
 
-            showSuccess('Đã tạo tài khoản!', `${normalizedEmail} có thể đăng nhập ngay bằng mật khẩu đã nhập.`, () => { });
+            const loginHint = typedEmail ? `số điện thoại ${phone} hoặc ${typedEmail}` : `số điện thoại ${phone}`;
+            showSuccess('Đã tạo tài khoản!', `Người dùng đăng nhập bằng ${loginHint} và mật khẩu đã nhập.`, () => { });
             onCreated?.(payload);
             reset();
             onClose();
@@ -248,6 +275,7 @@ export default function CreateAccountModal({ visible, onClose, onCreated }) {
                 ? 'Email này đã được đăng ký trên Firebase Auth.'
                 : e.message;
             showAlert('Lỗi', msg);
+            console.log("error", msg);
         } finally {
             setSubmitting(false);
             deleteApp(secondaryApp).catch(() => { });
@@ -326,9 +354,27 @@ export default function CreateAccountModal({ visible, onClose, onCreated }) {
                             </View>
                         </View>
 
-                        {/* Email */}
+                        {/* Số điện thoại — tên đăng nhập */}
                         <View style={S.fg}>
-                            <Text style={S.label}>Email <Text style={S.req}>*</Text></Text>
+                            <Text style={S.label}>Số điện thoại <Text style={S.req}>*</Text></Text>
+                            <Text style={S.hint}>Dùng để đăng nhập — mỗi số chỉ gắn với một tài khoản</Text>
+                            <View style={S.inputBox}>
+                                <Ionicons name="call-outline" size={15} color="#94A3B8" />
+                                <TextInput
+                                    style={S.input}
+                                    placeholder="0901 234 567"
+                                    placeholderTextColor="#94A3B8"
+                                    keyboardType="phone-pad"
+                                    value={info.phone}
+                                    onChangeText={setField('phone')}
+                                />
+                            </View>
+                        </View>
+
+                        {/* Email — tuỳ chọn */}
+                        <View style={S.fg}>
+                            <Text style={S.label}>Gmail <Text style={S.sectionNote}>(tuỳ chọn)</Text></Text>
+                            <Text style={S.hint}>Có Gmail thì đăng nhập được bằng cả Gmail và tự lấy lại mật khẩu qua thư</Text>
                             <View style={S.inputBox}>
                                 <Ionicons name="mail-outline" size={15} color="#94A3B8" />
                                 <TextInput
@@ -394,7 +440,6 @@ export default function CreateAccountModal({ visible, onClose, onCreated }) {
                             <Text style={S.sectionNote}>(tuỳ chọn)</Text>
                         </View>
 
-                        <Field label="Số điện thoại" icon="call-outline" placeholder="0901 234 567" keyboardType="phone-pad" value={info.phone} onChangeText={setField('phone')} />
                         <Field label="Địa chỉ giao dịch" icon="location-outline" placeholder="Số nhà, đường, quận/huyện, tỉnh/thành..." multiline value={info.address} onChangeText={setField('address')} />
 
                         {/* Mô hình kinh doanh */}

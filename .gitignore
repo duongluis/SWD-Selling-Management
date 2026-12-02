@@ -44,6 +44,8 @@ app-example
 
 .env
 dist/
+# Service account Firebase của server NAS — tuyệt đối không commit
+nas-server/secrets/
 price.json
 .claude/
 prompt.txt

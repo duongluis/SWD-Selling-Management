@@ -6,6 +6,7 @@ import TabScreenLayout, { useLayout } from '@/components/Main/TabScreenLayout';
 import StatBar from '@/components/UI/StatBar';
 import { backupToNAS, exportCSV, exportExcel, exportImagesZip, fetchExportData } from '@/components/Utils/exportData';
 import { fmtCurrency, getInitials } from '@/components/Utils/formatters';
+import { loadNasCfg, saveNasCfg } from '@/components/Utils/nasConfig';
 import { productTotal } from '@/components/Utils/orderItems';
 import { canAdd, getRole, isGD } from '@/components/Utils/roleHelper';
 import { UserDetailContext } from '@/context/UserDetailContext';
@@ -13,28 +14,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useContext, useMemo, useState } from 'react';
 import {
-  ActivityIndicator, Modal, Platform,
+  ActivityIndicator, Modal,
   ScrollView,
   StyleSheet, Text, TextInput, TouchableOpacity, View
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 
-// ── NAS config helpers (localStorage) ────────────────────────
-const NAS_URL_KEY = 'swd_nas_url';
-const NAS_KEY_KEY = 'swd_nas_key';
-const loadNasCfg = () => {
-  if (Platform.OS !== 'web') return { url: '', key: '' };
-  return {
-    url: localStorage.getItem(NAS_URL_KEY) || '',
-    key: localStorage.getItem(NAS_KEY_KEY) || '',
-  };
-};
-const saveNasCfg = (url, key) => {
-  if (Platform.OS !== 'web') return;
-  localStorage.setItem(NAS_URL_KEY, url.trim());
-  localStorage.setItem(NAS_KEY_KEY, key.trim());
-};
 
 // ── Export Modal ──────────────────────────────────────────────
 function ExportModal({ visible, onClose }) {

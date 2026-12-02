@@ -4,6 +4,7 @@
 
 import { db } from '@/config/firebaseConfig';
 import { collection, getDocs } from 'firebase/firestore';
+import { normalizeNasUrl } from './nasConfig';
 import { productItems } from './orderItems';
 import { serviceDateOf } from './serviceDate';
 
@@ -355,16 +356,41 @@ async function pushFileToNAS(nasUrl, apiKey, filename, blob) {
 
     if (!res.ok) {
         const text = await res.text().catch(() => String(res.status));
-        throw new Error(`NAS lỗi (${res.status}): ${text}`);
+        // Server backup luôn trả JSON — nhận HTML nghĩa là URL đang trỏ vào web server khác (nginx/DSM)
+        if (/<html/i.test(text)) {
+            throw new Error(`NAS lỗi (${res.status}): URL không trỏ tới server backup SWD. Kiểm tra lại địa chỉ (VD: http://192.168.1.100:3099, đúng cổng 3099).`);
+        }
+        let msg = text;
+        try { msg = JSON.parse(text).error || text; } catch { /* giữ nguyên text */ }
+        throw new Error(`NAS lỗi (${res.status}): ${msg}`);
     }
     return filename;
+}
+
+// Kiểm tra server backup trước khi mất thời gian tạo Excel/ZIP
+async function checkNAS(nasUrl) {
+    const base = nasUrl.replace(/\/$/, '');
+    let res;
+    try {
+        res = await fetch(`${base}/health`);
+    } catch {
+        throw new Error(`Không kết nối được NAS (${base}). Kiểm tra máy đang cùng mạng LAN, container swd-backup-server đang chạy, và trang web không chạy https (trình duyệt chặn gọi http từ trang https).`);
+    }
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.ok) {
+        throw new Error(`Địa chỉ ${base} không phải server backup SWD (HTTP ${res.status}). Kiểm tra lại cổng, mặc định là 3099.`);
+    }
 }
 
 // ── Backup toàn bộ lên NAS: Excel + Ảnh ZIP ──────────────────
 
 export async function backupToNAS(data, nasUrl, apiKey, onProgress) {
+    nasUrl = normalizeNasUrl(nasUrl);
     const date = new Date().toISOString().slice(0, 10);
     const results = { excel: null, images: null, imageCount: 0 };
+
+    onProgress?.('Đang kiểm tra kết nối NAS...');
+    await checkNAS(nasUrl);
 
     // 1. Excel
     onProgress?.('Đang tạo file Excel...');
@@ -392,6 +418,7 @@ export async function backupToNAS(data, nasUrl, apiKey, onProgress) {
 
 // Giữ lại tương thích ngược với nút "Đẩy lên NAS" cũ
 export async function uploadToNAS(data, nasUrl, apiKey, onProgress) {
+    nasUrl = normalizeNasUrl(nasUrl);
     onProgress?.('Đang tạo file Excel...');
     const excelBlob = await buildExcelBlob(data);
     const filename = `SWD-Export-${new Date().toISOString().slice(0, 10)}.xlsx`;

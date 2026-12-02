@@ -2,6 +2,7 @@
 
 import BgWatermark from '@/components/Main/BgWatermark';
 import { showInfo } from '@/components/Main/showInfo';
+import { displayEmail, phoneInputError, syncPhoneIndex } from '@/components/Utils/phoneAuth';
 import { getRole, getRoleLabel } from '@/components/Utils/roleHelper';
 import { UserDetailContext } from '@/context/UserDetailContext';
 import { Ionicons } from '@expo/vector-icons';
@@ -156,6 +157,8 @@ export default function EditProfileScreen() {
 
     const handleSave = async () => {
         if (!form.name?.trim()) { showInfo('Thiếu thông tin', 'Vui lòng nhập họ tên'); return; }
+        const phoneErr = phoneInputError(userDetail.email, userDetail.phone, form.phone);
+        if (phoneErr) { showInfo('Thiếu thông tin', phoneErr); return; }
 
         // Validate ngân hàng (không bắt buộc, nhưng nếu đã nhập 1 phần thì phải đủ)
         const bankTouched = selectedBank || accountNo.trim() || accountName.trim();
@@ -188,6 +191,8 @@ export default function EditProfileScreen() {
                     accountName: accountName.trim(),
                 };
             }
+            // SĐT là tên đăng nhập — cập nhật bảng tra trước (báo lỗi nếu số đã thuộc tài khoản khác)
+            await syncPhoneIndex(userDetail.email, userDetail.phone, form.phone);
             await updateDoc(doc(db, 'users', userDetail.email), payload);
             setUserDetail?.(prev => ({ ...prev, ...payload }));
             showInfo('✅ Đã lưu', 'Thông tin cá nhân đã được cập nhật');
@@ -240,7 +245,7 @@ export default function EditProfileScreen() {
                                     )}
                                 </View>
                                 <View style={S.miniContacts}>
-                                    {userDetail?.email && (
+                                    {!!displayEmail(userDetail?.email) && (
                                         <View style={S.miniContact}>
                                             <Ionicons name="mail-outline" size={14} color="#94A3B8" />
                                             <Text style={S.miniContactText} numberOfLines={1}>{userDetail.email}</Text>
@@ -392,7 +397,7 @@ export default function EditProfileScreen() {
                                     <View style={[S.infoGrid, isDesktop && SD.row]}>
                                         <View style={S.infoCol}>
                                             <InfoField label="Họ và tên" value={userDetail?.name} />
-                                            <InfoField label="Email" value={userDetail?.email} />
+                                            <InfoField label="Email" value={displayEmail(userDetail?.email)} />
                                         </View>
                                         <View style={S.infoCol}>
                                             <InfoField label="Chức danh" value={userDetail?.title || roleLabel} />
